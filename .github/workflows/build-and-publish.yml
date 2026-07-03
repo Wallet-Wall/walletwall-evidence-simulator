@@ -1,0 +1,136 @@
+name: Build and Publish
+
+# Publishes to ghcr.io/wallet-wall/walletwall-evidence-simulator. Never runs on
+# every merge to main — only on a version tag push or a manual dispatch — so a
+# published version is always a deliberate, traceable release. Uses the
+# automatically-provided GITHUB_TOKEN; no external secrets needed. Tags are
+# immutable: this workflow does not re-push an existing version tag.
+#
+# Trivy runs via `docker run` against its official image (not the
+# aquasecurity/trivy-action Marketplace action) so this workflow does not
+# depend on the org's Actions allow-list permitting third-party actions.
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version tag to publish (vX.Y.Z) — must not already exist'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE: ghcr.io/wallet-wall/walletwall-evidence-simulator
+
+jobs:
+  publish:
+    name: Test, build, scan, publish
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Resolve version
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            VERSION="${{ inputs.version }}"
+          else
+            VERSION="${{ github.ref_name }}"
+          fi
+          if ! printf '%s' "$VERSION" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::version must match vX.Y.Z (got: $VERSION)."
+            exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+
+      - name: Run tests
+        run: npm test
+
+      - name: Compute tags
+        run: |
+          SHORT_SHA="$(git rev-parse --short=12 HEAD)"
+          echo "SHORT_SHA=$SHORT_SHA" >> "$GITHUB_ENV"
+          echo "SHA_TAG=sha-$SHORT_SHA" >> "$GITHUB_ENV"
+
+      - name: Build candidate image with provenance labels
+        run: |
+          docker build \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.created=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            -t "$IMAGE:candidate" .
+
+      - name: Determinism proof and safety assertions
+        run: |
+          docker run --rm "$IMAGE:candidate" > run1.json
+          docker run --rm "$IMAGE:candidate" > run2.json
+          diff run1.json run2.json
+          node -e "
+            const p = require('./run1.json');
+            const ok = p.simulated === true
+              && p.mode === 'simulation-non-production'
+              && p.safety.writesAllowed === false
+              && p.safety.mainnetAllowed === false
+              && p.safety.duneExecuteUsed === false
+              && p.safety.externalApiUsed === false
+              && p.summary.failed === 0;
+            if (!ok) { console.error('candidate image failed safety assertions'); process.exit(1); }
+            console.log('payload commitment:', p.payloadCommitment);
+          "
+
+      - name: Vulnerability scan (fail on unaccepted critical/high)
+        run: |
+          docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            aquasec/trivy@sha256:cffe3f5161a47a6823fbd23d985795b3ed72a4c806da4c4df16266c02accdd6f \
+            image \
+            --exit-code 1 \
+            --severity CRITICAL,HIGH \
+            --ignore-unfixed \
+            --format table \
+            "$IMAGE:candidate"
+
+      - name: Tag-immutability gate — refuse to overwrite existing tags
+        run: |
+          for TAG in "$VERSION" "$SHA_TAG"; do
+            if docker manifest inspect "$IMAGE:$TAG" > /dev/null 2>&1; then
+              echo "::error::$IMAGE:$TAG already exists — tags are immutable and are never re-pointed."
+              exit 1
+            fi
+          done
+
+      - name: Login to GHCR
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Push immutable tags
+        run: |
+          docker tag "$IMAGE:candidate" "$IMAGE:$VERSION"
+          docker tag "$IMAGE:candidate" "$IMAGE:$SHA_TAG"
+          docker push "$IMAGE:$VERSION"
+          docker push "$IMAGE:$SHA_TAG"
+
+      - name: Publish summary
+        run: |
+          DIGEST="$(docker inspect --format='{{index .RepoDigests 0}}' "$IMAGE:$VERSION")"
+          {
+            echo "## Published"
+            echo ""
+            echo "| Tag | SHA tag | Digest | Commit |"
+            echo "| --- | --- | --- | --- |"
+            echo "| $VERSION | $SHA_TAG | $DIGEST | $GITHUB_SHA |"
+            echo ""
+            echo "**First publish only:** confirm the package is set to Public —"
+            echo "Wallet-Wall org → Packages → walletwall-evidence-simulator → Package settings."
+            echo "Some orgs default new GHCR packages to private regardless of the source repo's visibility."
+          } >> "$GITHUB_STEP_SUMMARY"

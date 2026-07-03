@@ -1,0 +1,117 @@
+{
+  "$schema": "walletwall.evidence-simulation-input.v1",
+  "description": "Deterministic static input fixture for the WalletWall evidence simulation runtime. All values are hand-authored mock data: no real wallets, balances, holders, market data, or Dune query IDs. generatedAt is fixed on purpose so simulation output stays byte-for-byte reproducible.",
+  "fixtureVersion": "0.1.0-dev",
+  "generatedAt": "2026-07-02T00:00:00.000Z",
+  "subject": {
+    "type": "stablecoin",
+    "chain": "ethereum",
+    "symbol": "USDC"
+  },
+  "duneQueryContracts": [
+    {
+      "key": "stablePegHistory",
+      "envName": "DUNE_QUERY_STABLE_PEG_HISTORY",
+      "source": "dune:stable-peg-history",
+      "mode": "scheduled",
+      "refreshCadence": "cache-only-ttl-6h",
+      "expectedColumns": ["symbol", "price_usd", "hour"]
+    },
+    {
+      "key": "whaleTrades",
+      "envName": "DUNE_QUERY_WHALE_TRADES",
+      "source": "dune:whale-trades",
+      "mode": "scheduled",
+      "refreshCadence": "cache-only-ttl-24h",
+      "expectedColumns": ["wallet", "token_symbol", "amount_usd", "block_time"]
+    },
+    {
+      "key": "signatureExposure",
+      "envName": "DUNE_QUERY_WALLET_SIGNATURE_EXPOSURE",
+      "source": "dune:wallet-signature-exposure",
+      "mode": "wallet",
+      "refreshCadence": "cache-only-ttl-6h",
+      "expectedColumns": ["wallet", "exposure_state", "last_seen"]
+    }
+  ],
+  "signals": {
+    "holderWall": [
+      {
+        "tokenSymbol": "USDC",
+        "rank": 1,
+        "balanceUSD": 125000000,
+        "holderType": "exchange",
+        "holderLabel": "Example Exchange A",
+        "queryContract": "DUNE_QUERY_WHALE_TRADES"
+      },
+      {
+        "tokenSymbol": "USDC",
+        "rank": 2,
+        "balanceUSD": 98000000,
+        "holderType": "whale_wallet",
+        "holderLabel": null,
+        "queryContract": "DUNE_QUERY_WHALE_TRADES"
+      },
+      {
+        "tokenSymbol": "USDC",
+        "rank": 3,
+        "balanceUSD": 41000000,
+        "holderType": "protocol_wallet",
+        "holderLabel": "Example Protocol Treasury",
+        "queryContract": "DUNE_QUERY_WHALE_TRADES"
+      }
+    ],
+    "stableSeer": [
+      {
+        "tokenSymbol": "USDC",
+        "priceUSD": 0.9998,
+        "volumeUSD": 1480000000,
+        "txCount": 24312,
+        "trend": "stable",
+        "queryContract": "DUNE_QUERY_STABLE_PEG_HISTORY"
+      },
+      {
+        "tokenSymbol": "USDT",
+        "priceUSD": 1.0021,
+        "volumeUSD": 2210000000,
+        "txCount": 31877,
+        "trend": "stable",
+        "queryContract": "DUNE_QUERY_STABLE_PEG_HISTORY"
+      },
+      {
+        "tokenSymbol": "EXST",
+        "priceUSD": 0.982,
+        "volumeUSD": 8400000,
+        "txCount": 1204,
+        "trend": "falling",
+        "queryContract": "DUNE_QUERY_STABLE_PEG_HISTORY"
+      }
+    ],
+    "coinstellation": [
+      {
+        "id": "0x0000000000000000000000000000000000000001",
+        "type": "wallet",
+        "label": "Example holder wallet",
+        "volumeUSD": 40200000,
+        "riskScore": 62
+      },
+      {
+        "id": "0x0000000000000000000000000000000000000002",
+        "type": "token",
+        "label": "Example stablecoin contract",
+        "volumeUSD": 1480000000,
+        "riskScore": 18
+      },
+      {
+        "id": "0x0000000000000000000000000000000000000003",
+        "type": "anomaly",
+        "label": "Example anomaly cluster",
+        "volumeUSD": 3100000,
+        "riskScore": 81
+      }
+    ]
+  },
+  "readinessInput": {
+    "score": 65
+  }
+}

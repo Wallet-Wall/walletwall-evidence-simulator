@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Test, build, verify determinism
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+
+      - name: Run tests
+        run: npm test
+
+      - name: Build image
+        run: docker build -t walletwall-evidence-sim:candidate .
+
+      - name: Determinism proof and safety assertions
+        run: |
+          docker run --rm walletwall-evidence-sim:candidate > run1.json
+          docker run --rm walletwall-evidence-sim:candidate > run2.json
+          diff run1.json run2.json
+          node -e "
+            const p = require('./run1.json');
+            const ok = p.simulated === true
+              && p.mode === 'simulation-non-production'
+              && p.safety.writesAllowed === false
+              && p.safety.mainnetAllowed === false
+              && p.safety.duneExecuteUsed === false
+              && p.safety.externalApiUsed === false
+              && p.summary.failed === 0;
+            if (!ok) { console.error('candidate image failed safety assertions'); process.exit(1); }
+            console.log('payload commitment:', p.payloadCommitment);
+          "
