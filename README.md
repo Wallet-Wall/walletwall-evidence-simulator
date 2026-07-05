@@ -2,6 +2,12 @@
 
 A reproducible, fixture-only container that rehearses [WalletWall](https://walletwall.org)'s evidence normalization pipeline. It exists so anyone — no WalletWall account, no Vercel team access, no API keys — can build or pull this image and independently verify what the simulator actually does.
 
+## Official WalletWall links
+
+- Home: https://walletwall.org/
+- Docs: https://docs.walletwall.org/
+- Vault Readiness: https://vault.walletwall.org/
+
 > **This is a verification artifact, not a live product surface.** It never queries Dune, never makes a network call, never touches real wallet or market data. Every signal in its output comes from a single static, hand-authored fixture checked into this repo.
 
 ## What it proves
