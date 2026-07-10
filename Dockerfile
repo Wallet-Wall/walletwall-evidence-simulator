@@ -30,12 +30,12 @@ COPY scripts/evidence-sim/ ./scripts/evidence-sim/
 # The simulator runs via plain `node` and never invokes a package manager, so
 # strip npm/npx/corepack/yarn from the base image entirely rather than accept
 # their bundled dependency surface — keeps "no package managers invoked at
-# runtime" true by construction.
-RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-* \
-    /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg
-
+# runtime" true by construction. Combined with the artifacts-dir setup below
+# into a single RUN so the two steps don't produce an extra image layer.
 # The simulator writes its artifact to /app/artifacts; keep the runtime non-root.
-RUN mkdir -p /app/artifacts && chown -R node:node /app
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-* \
+    /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg \
+    && mkdir -p /app/artifacts && chown -R node:node /app
 USER node
 
 CMD ["node", "scripts/evidence-sim/simulate-evidence.mjs", "--json"]
