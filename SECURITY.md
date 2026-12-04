@@ -15,4 +15,4 @@ Out of scope:
 
 ## Reporting
 
-Open a private security advisory on this repository, or contact the WalletWall team through [walletwall.org](https://walletwall.org).
+Follow the [WalletWall organization security policy](https://github.com/Wallet-Wall/.github/blob/main/SECURITY.md) to report a concern, and do not post sensitive details in a public issue. Response times may vary.
