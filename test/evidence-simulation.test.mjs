@@ -2,15 +2,41 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync, existsSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { domainToASCII, fileURLToPath } from 'node:url';
 
 const sim = await import('../scripts/evidence-sim/simulate-evidence.mjs');
 
 const SCRIPT = fileURLToPath(new URL('../scripts/evidence-sim/simulate-evidence.mjs', import.meta.url));
 const ARTIFACT = fileURLToPath(new URL('../artifacts/walletwall-evidence-simulation.json', import.meta.url));
+const DUNE_API_HOST = 'api.dune.com';
 
 function freshInput() {
   return structuredClone(sim.loadDefaultFixture());
+}
+
+function isDuneApiReference(reference) {
+  const absolute = URL.parse(reference.startsWith('//') ? `https:${reference}` : reference);
+  let hostname = absolute?.hostname;
+  // Bare hostnames in fixture prose have no scheme. Do not treat paths or email addresses as hosts.
+  if (!hostname && !/^[\\/]/u.test(reference)) {
+    const bare = URL.parse(`https://${reference}`);
+    if (bare && !bare.username && !bare.password) hostname = bare.hostname;
+  }
+  const normalized = domainToASCII(hostname ?? '').replace(/\.$/u, '');
+  return normalized === DUNE_API_HOST || normalized.endsWith(`.${DUNE_API_HOST}`);
+}
+
+function referencesDuneApi(value) {
+  if (typeof value === 'string') {
+    // Check the field itself and references surrounded by whitespace or prose punctuation.
+    const words = value.match(/[^\s<>"`]+/gu) ?? [];
+    return isDuneApiReference(value.trim()) || words.some(word => {
+      const reference = word.replace(/^[([{']+|[)\]},;']+$/gu, '');
+      return isDuneApiReference(reference);
+    });
+  }
+  return value !== null && typeof value === 'object'
+    && Object.entries(value).some(([key, entry]) => referencesDuneApi(key) || referencesDuneApi(entry));
 }
 
 // ── Fixture + happy path ────────────────────────────────────────────────────
@@ -63,8 +89,44 @@ test('dune query contracts are metadata only — never executed, never carrying 
     assert.match(contract.envName, /^DUNE_QUERY_[A-Z0-9_]+$/);
   }
   const serialized = JSON.stringify(payload);
-  assert.ok(!serialized.includes('api.dune.com'), 'payload must not reference the Dune API host');
+  assert.ok(!referencesDuneApi(payload), 'payload must not reference the Dune API host');
   assert.ok(!serialized.includes('executeAndPoll'), 'payload must not reference execution paths');
+});
+
+test('the fixture guard identifies Dune API host references', () => {
+  for (const reference of [
+    'api.dune.com',
+    'api.dune.com:443',
+    'Source (https://api.dune.com/v1) was retired.',
+    'https://API.DUNE.COM.:443/v1',
+    '//archive.api.dune.com/v1',
+    'wss://api.dune.com/socket',
+    'example://API.DUNE.COM/v1',
+    'https://user:password@api.dune.com/v1',
+    'https://api%2edune.com/v1',
+    'https://api。dune.com/v1',
+  ]) {
+    assert.equal(referencesDuneApi({ metadata: [{ source: reference }] }), true, reference);
+  }
+});
+
+test('the fixture guard distinguishes other hosts and values without a Dune API hostname', () => {
+  for (const reference of [
+    'Static mock provenance',
+    'https://example.invalid/',
+    'https://not-api.dune.com/',
+    'https://api.dune.com.example.invalid/',
+    'https://example.invalid/api.dune.com',
+    'https://api.dune.com@example.invalid/',
+    'https://api.dune.com;@example.invalid/',
+    'https://аpi.dune.com/',
+    'https://api.dune.com:invalid/',
+    'https://api%ZZ.dune.com/',
+    'mailto:reader@api.dune.com',
+    '/api.dune.com',
+  ]) {
+    assert.equal(referencesDuneApi({ metadata: [{ source: reference }] }), false, reference);
+  }
 });
 
 test('all internal checks pass and are tallied', () => {
